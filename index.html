@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ludo</title>
+<style>
+:root{--bg:#e7ecf3;--ink:#172033}
+@media(prefers-color-scheme:dark){:root{--bg:#141b2b;--ink:#eef1f7;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;text-align:center;padding:12px}
+main{max-width:520px;margin:auto}
+canvas{width:100%;border:3px solid #172033;border-radius:10px;touch-action:manipulation;display:block}
+button{font:inherit;font-weight:700;padding:8px 14px;margin:4px;border-radius:8px;border:2px solid var(--ink);background:none;color:var(--ink);cursor:pointer}
+#dice{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;width:84px;height:84px;margin:4px auto 10px;padding:10px;border:4px solid;border-radius:20px;background:linear-gradient(145deg,#fff,#d5dbe6);box-shadow:0 6px 0 #9aa3b5,0 10px 14px #0005,inset 0 2px 3px #fff}
+#dice i{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 65% 70%,#4a5472,#0d1220);visibility:hidden}
+#dice i.on{visibility:visible}
+#dice:active:enabled{transform:translateY(4px);box-shadow:0 2px 0 #9aa3b5}
+#dice:disabled{cursor:default}
+#dice.spin{animation:spin .45s ease-out}
+@keyframes spin{40%{transform:translateY(-16px) rotate(200deg) scale(1.12)}to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#dice.spin{animation:none}}
+#msg{min-height:3em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<div id="bar">New game: <button data-n="2">2 players</button><button data-n="3">3</button><button data-n="4">4</button></div>
+<div><button id="online">Play online</button></div>
+<p id="info"></p>
+<canvas id="c" width="600" height="600" aria-label="Ludo board"></canvas>
+<p id="msg" aria-live="polite"></p>
+<button id="dice" aria-label="Roll dice"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></button>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<script>
+// Paste your Firebase web config here
+const CONFIG={apiKey:"AIzaSyDTA4Xw_-0Eu-mBPLrFzOmmBRp2cePsT1I",databaseURL:"https://ludo-9d31d-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"ludo-9d31d",appId:"1:926807244876:web:25579fc6420252b357b4e9"};
+const NAMES=["Red","Green","Yellow","Blue"],COL=["#d93a3a","#1f9d57","#e8a90c","#2768d8"];
+const cells=[];
+const run=(x,y,dx,dy,n)=>{for(let i=0;i<n;i++)cells.push([x+dx*i+.5,y+dy*i+.5])};
+run(1,6,1,0,5);run(6,5,0,-1,6);run(7,0,1,0,1);run(8,0,0,1,6);run(9,6,1,0,6);run(14,7,0,1,1);
+run(14,8,-1,0,6);run(8,9,0,1,6);run(7,14,-1,0,1);run(6,14,0,-1,6);run(5,8,-1,0,6);run(0,7,0,-1,2);
+const rot=([x,y],k)=>{for(;k--;)[x,y]=[15-y,x];return[x,y]};
+const SAFE=[0,8,13,21,26,34,39,47];
+const YARD=[[2,2],[4,2],[2,4],[4,4]];
+let face=1,players,tok,turn,die,sixes,canMove,busy,over,timer;
+
+// p: -1 yard, 0..50 main track, 51..55 home column, 56 finished
+function pos(k,p,i){
+  if(p<0)return rot(YARD[i],k);
+  if(p<51)return cells[(k*13+p)%52];
+  if(p<56)return rot([p-50+.5,7.5],k);
+  return rot([6.6,6.9+i*.4],k);
+}
+function start(n){
+  clearTimeout(timer);
+  players=n==2?[0,2]:n==3?[0,1,2]:[0,1,2,3];
+  tok=[0,1,2,3].map(()=>[-1,-1,-1,-1]);
+  turn=0;sixes=0;canMove=[];busy=false;over=false;die=0;
+  say(NAMES[0]+" starts. Roll the dice.");draw();
+}
+let room=null,seat=-1,ready=false,note="";
+const mine=()=>!room||(ready&&seat==turn);
+function say(t,remote){
+  note=t;
+  if(room&&!remote)room.update({s:JSON.stringify({players,tok,turn,die,sixes,canMove,busy,over,note,by:me})});
+  const k=players[turn];
+  msg.textContent=t;
+  dice.style.borderColor=COL[k];
+  if(die)face=die;
+  const on=[[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]][face-1];
+  [...dice.children].forEach((d,n)=>d.className=on.includes(n)?"on":"");
+  dice.setAttribute("aria-label","Roll dice, showing "+face);
+  dice.disabled=busy||over||!mine();
+}
+function next(){
+  turn=(turn+1)%players.length;sixes=0;busy=false;die=0;canMove=[];
+  say(NAMES[players[turn]]+"'s turn.");draw();
+}
+function pass(t){busy=true;say(t);timer=setTimeout(next,1100)}
+function roll(){
+  if(busy||over||!mine())return;
+  const k=players[turn];
+  die=1+Math.floor(Math.random()*6);
+  sixes=die==6?sixes+1:0;
+  dice.classList.remove("spin");void dice.offsetWidth;dice.classList.add("spin");
+  if(sixes==3)return pass("Three 6s in a row. "+NAMES[k]+" loses the turn.");
+  canMove=[0,1,2,3].filter(i=>{const p=tok[k][i];return p<0?die==6:p+die<=56});
+  if(!canMove.length)return pass(NAMES[k]+" rolled "+die+". No move possible.");
+  busy=true;
+  say(NAMES[k]+" rolled "+die+". Tap a glowing token.");draw();
+  if(new Set(canMove.map(i=>tok[k][i])).size==1)timer=setTimeout(()=>move(canMove[0]),500);
+}
+function move(i){
+  if(!canMove.includes(i))return;
+  clearTimeout(timer);canMove=[];
+  const k=players[turn];
+  const p=tok[k][i]=tok[k][i]<0?0:tok[k][i]+die;
+  let hit=false;
+  if(p<51){
+    const g=(k*13+p)%52;
+    if(!SAFE.includes(g))players.forEach(o=>{
+      if(o!=k)tok[o].forEach((q,j)=>{
+        if(q>=0&&q<51&&(o*13+q)%52==g){tok[o][j]=-1;hit=true}
+      });
+    });
+  }
+  if(tok[k].every(q=>q==56)){over=true;say(NAMES[k]+" wins! Start a new game above.");return draw()}
+  if(die==6||hit){
+    busy=false;die=0;
+    say((hit?"Captured! ":"")+NAMES[k]+" rolls again.");draw();
+  }else{draw();pass(NAMES[k]+" moved "+die+".")}
+}
+const x=c.getContext("2d"),S=40;
+function box(a,b,w,h,f){x.fillStyle=f;x.fillRect(a*S,b*S,w*S,h*S);x.strokeRect(a*S,b*S,w*S,h*S)}
+function disc([a,b],r,f){x.beginPath();x.arc(a*S,b*S,r*S,0,7);x.fillStyle=f;x.fill();x.stroke()}
+let drawn=[];
+const DARK=["#8f1d1d","#0d6034","#9a6b00","#153f86"];
+function pawn([a,b],k,glow){
+  const X=a*S,Y=b*S;
+  const oval=(dy,rx,ry,f)=>{x.beginPath();x.ellipse(X,Y+dy,rx,ry,0,0,7);x.fillStyle=f;x.fill()};
+  const shine=(cy,r)=>{const g=x.createRadialGradient(X-r*.4,Y+cy-r*.4,1,X,Y+cy,r);g.addColorStop(0,"#fff");g.addColorStop(.3,COL[k]);g.addColorStop(1,DARK[k]);return g};
+  oval(13,15,6,"#0005");
+  if(glow){x.lineWidth=7;x.strokeStyle="#172033";x.beginPath();x.ellipse(X,Y+10,18,9,0,0,7);x.stroke();x.lineWidth=3.5;x.strokeStyle="#fff";x.stroke()}
+  x.strokeStyle="#fff";x.lineWidth=2;
+  oval(10,13,6,DARK[k]);x.stroke();
+  x.beginPath();x.moveTo(X-11,Y+9);x.quadraticCurveTo(X-4,Y+1,X-5,Y-8);x.lineTo(X+5,Y-8);x.quadraticCurveTo(X+4,Y+1,X+11,Y+9);x.quadraticCurveTo(X,Y+15,X-11,Y+9);
+  x.fillStyle=shine(2,15);x.fill();x.stroke();
+  oval(-12,9,9,shine(-12,9));x.stroke();
+  x.strokeStyle="#172033";x.lineWidth=1.5;
+}
+function draw(){
+  x.lineWidth=1.5;x.strokeStyle="#172033";
+  box(0,0,15,15,"#fff");
+  cells.forEach(([a,b],g)=>{
+    box(a-.5,b-.5,1,1,g%13==0?COL[g/13]:"#fff");
+    if(SAFE.includes(g)){x.fillStyle="#172033";x.font="26px serif";x.textAlign="center";x.textBaseline="middle";x.fillText("★",a*S,b*S)}
+  });
+  for(let k=0;k<4;k++){
+    const [a,b]=rot([3,3],k);
+    box(a-3,b-3,6,6,COL[k]);box(a-2,b-2,4,4,"#fff");
+    YARD.forEach(y=>disc(rot(y,k),.55,COL[k]+"44"));
+    for(let s=1;s<6;s++){const [u,v]=rot([s+.5,7.5],k);box(u-.5,v-.5,1,1,COL[k])}
+    x.beginPath();
+    [[6,6],[7.5,7.5],[6,9]].forEach(q=>{const [u,v]=rot(q,k);x.lineTo(u*S,v*S)});
+    x.closePath();x.fillStyle=COL[k];x.fill();x.stroke();
+  }
+  const groups={};
+  drawn=[];
+  players.forEach(k=>tok[k].forEach((p,i)=>{
+    const at=pos(k,p,i);
+    (groups[at]=groups[at]||[]).push({k,i,at});
+  }));
+  Object.values(groups).forEach(g=>g.forEach((t,n)=>{
+    const off=(n-(g.length-1)/2)*Math.min(.25,.7/g.length);
+    const at=[t.at[0]+off,t.at[1]];
+    const glow=t.k==players[turn]&&canMove.includes(t.i);
+    pawn(at,t.k,glow);
+    drawn.push({...t,at});
+  }));
+}
+c.onclick=e=>{
+  if(!mine())return;
+  const r=c.getBoundingClientRect();
+  const a=(e.clientX-r.left)/r.width*15,b=(e.clientY-r.top)/r.height*15;
+  let best,d=.8;
+  drawn.forEach(t=>{
+    const h=Math.hypot(t.at[0]-a,t.at[1]-b);
+    if(t.k==players[turn]&&canMove.includes(t.i)&&h<d){d=h;best=t}
+  });
+  if(best)move(best.i);
+};
+dice.onclick=roll;
+document.querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>start(+b.dataset.n));
+start(4);
+
+let me=Math.random().toString(36).slice(2,10);
+try{me=sessionStorage.ludo||(sessionStorage.ludo=me)}catch(e){}
+const roomRef=id=>{
+  if(!firebase.apps.length)firebase.initializeApp(CONFIG);
+  return firebase.database().ref("rooms/"+id);
+};
+const canGoOnline=()=>{
+  if(window.firebase&&CONFIG.databaseURL)return true;
+  info.textContent="Online play needs your Firebase config and an internet connection.";
+  return false;
+};
+online.onclick=async()=>{
+  if(!canGoOnline())return;
+  const id=Math.random().toString(36).slice(2,8);
+  start(players.length);
+  try{
+    await roomRef(id).set({n:players.length,seats:[me],s:JSON.stringify({players,tok,turn,die,sixes,canMove,busy,over,note,by:""})});
+    location.search="?room="+id;
+  }catch(e){info.textContent="Couldn't create the room. Check your database rules."}
+};
+async function join(id){
+  if(!canGoOnline())return;
+  bar.hidden=online.hidden=true;
+  const ref=roomRef(id);
+  room=ref;ready=false;say("Joining the room…",true);
+  const v=(await ref.once("value")).val();
+  if(!v){info.textContent="Room not found.";return}
+  await ref.child("seats").transaction(l=>{
+    if(l&&!l.includes(me)&&l.length<v.n)l.push(me);
+    return l;
+  });
+  let first=true;
+  ref.on("value",snap=>{
+    const d=snap.val(),g=JSON.parse(d.s);
+    seat=d.seats.indexOf(me);ready=d.seats.length==d.n;
+    if(first||g.by!=me){
+      const rolled=g.die&&g.die!=die;
+      players=g.players;tok=g.tok;turn=g.turn;die=g.die;sixes=g.sixes;
+      canMove=g.canMove||[];busy=g.busy;over=g.over;note=g.note;
+      if(rolled){dice.classList.remove("spin");void dice.offsetWidth;dice.classList.add("spin")}
+    }
+    const who=seat<0?"You're watching.":"You are "+NAMES[players[seat]]+".";
+    info.innerHTML=who+(ready?"":" Waiting for "+(d.n-d.seats.length)+" more. <button id='copy'>Copy invite link</button>")+" <a href='?'>Leave room</a>";
+    if(!ready)copy.onclick=()=>navigator.clipboard.writeText(location.href).then(()=>copy.textContent="Copied");
+    say(note,true);draw();
+    if(first&&ready&&mine()&&busy&&!over&&!canMove.length)timer=setTimeout(next,1100);
+    first=false;
+  });
+}
+const code=new URLSearchParams(location.search).get("room");
+if(code)join(code);
+</script>
+</body>
+</html>
