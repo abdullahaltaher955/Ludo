@@ -244,6 +244,14 @@ async function join(id){
 }
 const code=new URLSearchParams(location.search).get("room");
 if(code)join(code);
+// dice follows the turn
+const arena=document.createElement("div");
+arena.id="arena";
+c.before(arena);
+arena.append(c,dice);
+const oldSay=say;
+say=(t,remote)=>{oldSay(t,remote);arena.dataset.k=players[turn]};
+arena.dataset.k=players[turn];
 </script>
 </body>
 </html>
