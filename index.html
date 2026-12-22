@@ -39,6 +39,10 @@ canvas{box-sizing:border-box;--w:min(100%,calc(100dvh - 185px));width:var(--w);m
 #arena[data-k="3"] #dice{bottom:6px;left:0}
 #msg{flex-basis:100%;text-align:center;margin:0}
 </style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#141b2b">
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
 </head>
 <body>
 <main>
