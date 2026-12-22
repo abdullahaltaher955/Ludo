@@ -29,6 +29,15 @@ canvas{box-sizing:border-box;--w:min(100%,calc(100dvh - 185px));width:var(--w);m
 #dice{order:1;width:64px;height:64px;padding:8px;margin:0 0 10px;border-radius:16px}
 #dice i{width:11px;height:11px}
 #msg{order:2;flex:1;min-height:0;margin:0 0 0 12px;text-align:left}
+/* dice follows the turn */
+#arena{--w:min(100%,calc(100dvh - 260px));position:relative;width:var(--w);margin:0 calc((100% - var(--w))/2);padding:70px 0}
+#arena canvas{width:100%;margin:0}
+#arena #dice{position:absolute;margin:0}
+#arena[data-k="0"] #dice{top:0;left:0}
+#arena[data-k="1"] #dice{top:0;right:0}
+#arena[data-k="2"] #dice{bottom:6px;right:0}
+#arena[data-k="3"] #dice{bottom:6px;left:0}
+#msg{flex-basis:100%;text-align:center;margin:0}
 </style>
 </head>
 <body>
