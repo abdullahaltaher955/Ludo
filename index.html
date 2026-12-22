@@ -20,6 +20,15 @@ button{font:inherit;font-weight:700;padding:8px 14px;margin:4px;border-radius:8p
 @keyframes spin{40%{transform:translateY(-16px) rotate(200deg) scale(1.12)}to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#dice.spin{animation:none}}
 #msg{min-height:3em;font-weight:600}
+/* fit on one screen */
+body{padding:8px}
+main{display:flex;flex-wrap:wrap;justify-content:center;align-items:center}
+#info{flex-basis:100%;margin:2px 0}
+#info:empty{display:none}
+canvas{box-sizing:border-box;--w:min(100%,calc(100dvh - 185px));width:var(--w);margin:6px calc((100% - var(--w))/2)}
+#dice{order:1;width:64px;height:64px;padding:8px;margin:0 0 10px;border-radius:16px}
+#dice i{width:11px;height:11px}
+#msg{order:2;flex:1;min-height:0;margin:0 0 0 12px;text-align:left}
 </style>
 </head>
 <body>
