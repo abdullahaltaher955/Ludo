@@ -35,6 +35,46 @@ function apply(){
   if(soundBtn&&(soundBtn.textContent=="🔊")!=cfg.sound)soundBtn.click();
 }
 
+// rankings: play on until only one colour is left
+let places=[];
+const finished=k=>tok[k].every(q=>q==56);
+const ORD=["1st","2nd","3rd","4th"];
+function ranking(){
+  places=places.filter(finished);
+  players.forEach(k=>{if(finished(k)&&!places.includes(k))places.push(k)});
+  const left=players.filter(k=>!places.includes(k));
+  return left.length==1?[...places,left[0]]:places;
+}
+move=i=>{
+  if(!canMove.includes(i))return;
+  clearTimeout(timer);canMove=[];
+  const k=players[turn];
+  const p=tok[k][i]=tok[k][i]<0?0:tok[k][i]+die;
+  let hit=false;
+  const g=(k*13+p)%52;
+  if(p<51&&!SAFE.includes(g))players.forEach(o=>{
+    if(o!=k)tok[o].forEach((q,j)=>{
+      if(q>=0&&q<51&&(o*13+q)%52==g){tok[o][j]=-1;hit=true}
+    });
+  });
+  ranking();
+  if(finished(k)){
+    if(players.filter(o=>!finished(o)).length<2){over=true;say("Game over. "+NAMES[places[0]]+" wins!");return draw()}
+    draw();return pass(NAMES[k]+" finished "+ORD[places.indexOf(k)]+"!");
+  }
+  if(die==6||hit){
+    busy=false;die=0;
+    say((hit?"Captured! ":"")+NAMES[k]+" rolls again.");draw();
+  }else{draw();pass(NAMES[k]+" moved "+die+".")}
+};
+const plainNext=next;
+next=()=>{
+  while(finished(players[(turn+1)%players.length]))turn=(turn+1)%players.length;
+  plainNext();
+};
+const trackSay=say;
+say=(t,remote)=>{trackSay(t,remote);ranking()};
+
 // pause: hold the game's actions while a menu is open
 let paused=false,gen=0,winShown=false;
 const hold=f=>function run(...a){
@@ -102,8 +142,11 @@ say=(t,remote)=>{
   if(!over){winShown=false;return}
   if(winShown)return;
   winShown=true;
-  const g=gen,name=NAMES[players[turn]];
-  setTimeout(()=>{if(g==gen)show("<h2>🏆 "+name+" wins!</h2>",room?[["Back to home",()=>location.search="","g"]]:[["Play again",begin,"g"],["Home",home,"q"]])},1200);
+  const g=gen;
+  setTimeout(()=>{if(g!=gen)return;
+    const list=ranking().map((k,i)=>"<p>"+["🥇","🥈","🥉","4️⃣"][i]+" "+NAMES[k]+"</p>").join("");
+    show("<h2>🏆 Results</h2>"+list,room?[["Back to home",()=>location.search="","g"]]:[["Play again",begin,"g"],["Home",home,"q"]]);
+  },1200);
 };
 
 apply();
